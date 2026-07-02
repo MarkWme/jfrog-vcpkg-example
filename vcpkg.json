@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "jfrog-vcpkg-demo",
+  "version": "1.0.0",
+  "description": "Demo app showing vcpkg + JFrog Artifactory + Xray SBOM scanning",
+  "dependencies": [
+    "nlohmann-json",
+    "fmt",
+    "spdlog",
+    "zlib"
+  ]
+}
