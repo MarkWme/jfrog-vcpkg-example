@@ -127,10 +127,10 @@ This produces:
 ./build/jfrog-demo path/to/file.json   # pretty-prints any JSON file
 ```
 
-## Upload to Artifactory and scan with Xray
+## Upload, scan, and release
 
 ```bash
-./scripts/upload-sbom.sh <artifact-repo> [build-number] [server-id]
+./scripts/upload-sbom.sh <artifact-repo> [build-number] [server-id] [signing-key]
 ```
 
 | Argument | Required | Description |
@@ -138,19 +138,21 @@ This produces:
 | `artifact-repo` | Yes | Generic Artifactory repo to upload to (e.g. `cpp-demo-local`) |
 | `build-number` | No | Defaults to `1.0.0` |
 | `server-id` | No | JFrog CLI server ID — omit to use the configured default |
+| `signing-key` | No | GPG key name in Artifactory — omit to use the platform default |
 
 Example:
 ```bash
 ./scripts/upload-sbom.sh cpp-demo-local 1.0.0
 ```
 
-The script runs four steps in sequence:
+The script runs five steps in sequence:
 
 ```
-1. jf rt upload   → uploads jfrog-demo + sbom.spdx.json to Artifactory
+1. jf rt upload        → uploads jfrog-demo + sbom.spdx.json to Artifactory
 2. jf rt build-publish → publishes build info (links artifacts to this build)
-3. jf bs          → Xray build scan: checks against your watches and policies
-4. jf scan        → Xray SBOM scan: shows every CVE found, policy or not
+3. jf bs               → Xray build scan: checks against your watches and policies
+4. jf scan             → Xray SBOM scan: shows every CVE found, policy or not
+5. jf rbc              → creates a signed Release Bundle from the published build
 ```
 
 **`jf bs` vs `jf scan` — what's the difference?**
@@ -164,11 +166,27 @@ CVE found in the declared components, regardless of whether any policy covers
 it. Useful for raw visibility during development before policies are fully
 configured.
 
+**What does the Release Bundle add?**
+
+A Release Bundle packages the binary and SBOM together as a single, signed,
+immutable unit. The GPG signature gives you:
+
+- **Integrity** — the contents cannot be altered without invalidating the signature
+- **Traceability** — the bundle is tied to the exact build that produced it, including the build info and Xray scan results
+- **Promotion** — the bundle can be promoted through environments (dev → staging → prod) using `jf rbp`, carrying its security posture with it
+- **Distribution** — if you have edge nodes, `jf rbd` distributes the bundle to them
+
+Prerequisites: a GPG signing key pair must be configured in Artifactory under
+**Administration → Signing Keys**. Most instances have a `default-lifecycle-key`
+already set up; if not, create one in the UI before running the script.
+
 ### Viewing results in the UI
 
 After running `upload-sbom.sh`:
 ```
-https://<host>/ui/scans-list/builds-scans/jfrog-vcpkg-demo/
+Build info:     https://<host>/ui/builds/jfrog-vcpkg-demo/
+Xray results:   https://<host>/ui/scans-list/builds-scans/jfrog-vcpkg-demo/
+Release Bundle: https://<host>/ui/release-lifecycle
 ```
 
 ## How the SBOM is generated
@@ -212,10 +230,10 @@ packages and adds the application itself as the top-level package with
     cmake --preset default
     cmake --build build
 
-- name: Scan with Xray
+- name: Upload, scan, and create Release Bundle
   run: |
     jf config add ci --url "${{ vars.JF_URL }}" --access-token "${{ secrets.JF_ACCESS_TOKEN }}" --interactive=false
-    ./scripts/upload-sbom.sh vcpkg-cache-local "${{ github.run_number }}" ci
+    ./scripts/upload-sbom.sh cpp-demo-local "${{ github.run_number }}" ci
 ```
 
 ## Local preset overrides
